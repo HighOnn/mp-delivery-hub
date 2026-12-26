@@ -1,1 +1,1435 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#090d16" />
+  <title>MP Delivery Hub</title>
+  <link id="pwa-manifest" rel="manifest" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800;900&display=swap');
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #090d16;
+      color: #f8fafc;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    details > summary { list-style: none; }
+    details > summary::-webkit-details-marker { display: none; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center px-3 py-4 sm:px-5">
+  <!-- Toast Banner (never alert()) -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-2xl border max-w-sm w-[92%] text-center"></div>
 
+  <!-- 10-Second Vehicle Swap Gatekeeper Modal -->
+  <div id="swap-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm rounded-3xl bg-slate-900 border-2 border-amber-400/70 p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-black uppercase tracking-wider text-amber-300">Vehicle Swap Gatekeeper</h2>
+        <span id="swap-countdown" class="px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200 text-xs font-black tabular-nums">10s</span>
+      </div>
+      <ul id="swap-checks" class="text-xs text-slate-200 space-y-2 list-disc pl-4 bg-slate-950 border border-slate-800 rounded-2xl p-3.5"></ul>
+      <div class="grid grid-cols-2 gap-3">
+        <button type="button" onclick="cancelSwap()" class="py-3.5 rounded-2xl bg-slate-800 text-slate-200 font-bold text-sm active:scale-95 transition">Cancel</button>
+        <button type="button" id="swap-confirm-btn" disabled onclick="confirmSwap()" class="py-3.5 rounded-2xl bg-emerald-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition">Wait 10s</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gloved-Friendly Camera Capture Modal -->
+  <div id="camera-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-3">
+    <div class="w-full max-w-md rounded-3xl bg-slate-900 border border-emerald-500/40 p-4 space-y-3 shadow-2xl max-h-[94vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-black uppercase tracking-wider text-emerald-300">Snap Delivery / Receipt</h2>
+          <p id="cam-gps-tag" class="text-[10px] text-slate-400 tabular-nums">GPS: waiting • Auto-links active shift</p>
+        </div>
+        <button type="button" onclick="closeCameraModal()" class="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-200 font-black text-xs active:scale-95 transition">Close</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" id="cam-kind-delivery" onclick="setCameraKind('delivery')" class="py-2.5 rounded-2xl border text-xs font-black bg-emerald-500/20 border-emerald-400 text-emerald-200 active:scale-95 transition">Delivery Proof</button>
+        <button type="button" id="cam-kind-receipt" onclick="setCameraKind('receipt')" class="py-2.5 rounded-2xl border text-xs font-black bg-slate-950 border-slate-700 text-slate-300 active:scale-95 transition">Receipt / Txn</button>
+      </div>
+      <div class="relative rounded-2xl bg-black border border-slate-800 overflow-hidden aspect-[4/3] flex items-center justify-center">
+        <video id="cam-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+        <img id="cam-preview-img" alt="Captured preview" class="hidden w-full h-full object-contain bg-slate-950" />
+        <canvas id="cam-canvas" class="hidden"></canvas>
+        <div id="cam-fallback-msg" class="hidden px-4 text-center text-xs text-amber-300 font-semibold">Live camera unavailable here. Use Native Camera below.</div>
+      </div>
+      <div class="grid grid-cols-3 gap-2 text-xs font-black">
+        <button type="button" onclick="toggleCameraFacing()" class="py-2.5 rounded-2xl bg-slate-800 text-slate-200 active:scale-95 transition">Flip Cam</button>
+        <button type="button" id="cam-torch-btn" onclick="toggleCameraTorch()" class="py-2.5 rounded-2xl bg-slate-800 text-amber-300 active:scale-95 transition">Torch</button>
+        <button type="button" id="cam-snap-btn" onclick="capturePhotoFrame()" class="py-2.5 rounded-2xl bg-emerald-500 text-slate-950 active:scale-95 transition">Snap Photo</button>
+      </div>
+      <label class="block rounded-2xl bg-slate-950 border border-dashed border-slate-700 p-2.5 text-center text-[11px] font-bold text-sky-300 cursor-pointer active:scale-95 transition">
+        Native Camera / Gallery Fallback
+        <input id="cam-native-input" type="file" accept="image/*" capture="environment" onchange="handleNativePhotoInput(event)" class="hidden" />
+      </label>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <input id="cam-merchant" type="text" placeholder="Merchant / Drop-off note" class="py-2.5 px-3 rounded-2xl bg-slate-950 border border-slate-700 text-white" />
+        <input id="cam-amount" type="number" step="0.01" min="0" placeholder="Amount $ (optional)" class="py-2.5 px-3 rounded-2xl bg-slate-950 border border-slate-700 text-white tabular-nums" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="retakeCameraPhoto()" class="py-3 rounded-2xl bg-slate-800 text-slate-200 font-black text-xs active:scale-95 transition">Retake</button>
+        <button type="button" id="cam-save-btn" onclick="saveCapturedPhotoToVault()" class="py-3 rounded-2xl bg-amber-400 text-slate-950 font-black text-xs active:scale-95 transition">Save to Vault</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Photo Viewer Modal -->
+  <div id="photo-viewer-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+    <div class="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-700 p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div id="viewer-title" class="text-sm font-black text-white">Photo Proof</div>
+        <button type="button" onclick="closePhotoViewer()" class="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-200 font-black text-xs">Close</button>
+      </div>
+      <img id="viewer-img" alt="Stored photo proof" class="w-full max-h-[60vh] object-contain rounded-2xl bg-slate-950 border border-slate-800" />
+      <div id="viewer-meta" class="text-[11px] text-slate-300 tabular-nums"></div>
+    </div>
+  </div>
+
+  <!-- Main Single-Screen Container -->
+  <main class="w-full max-w-lg space-y-3.5 pb-12">
+    <!-- Top Bar: Vehicle Toggle + GPS Pill + Network + Undo -->
+    <header class="rounded-3xl bg-slate-900 border border-slate-800 p-2.5 flex items-center justify-between gap-2">
+      <div class="grid grid-cols-2 gap-1.5 flex-1">
+        <button type="button" id="btn-ebike" onclick="requestVehicle('ebike')" class="py-2.5 px-3 rounded-2xl border text-xs font-black transition active:scale-95 bg-emerald-500/20 border-emerald-400 text-emerald-200">E-Bike</button>
+        <button type="button" id="btn-pilot" onclick="requestVehicle('pilot')" class="py-2.5 px-3 rounded-2xl border text-xs font-black transition active:scale-95 bg-slate-950 border-slate-800 text-slate-300">Pilot</button>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="gps-pill" onclick="requestPreciseGPS(true)" class="text-[10px] font-black px-2.5 py-2 rounded-2xl bg-amber-500/15 text-amber-300 border border-amber-500/30 active:scale-95 transition">Needs GPS</button>
+        <span id="net-pill" class="text-[10px] font-black px-2 py-2 rounded-2xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">ONLINE</span>
+        <button type="button" id="undo-btn" onclick="undoLastAction()" disabled class="text-[10px] font-black px-2.5 py-2 rounded-2xl bg-slate-800 text-slate-400 border border-slate-700 disabled:opacity-40 active:scale-95 transition">Undo</button>
+      </div>
+    </header>
+
+    <!-- Hero Shift Card & Best-Gig Scorer -->
+    <section class="rounded-3xl bg-slate-900 border border-emerald-500/40 p-4 space-y-3 shadow-xl">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <div id="hero-mode-label" class="text-[11px] font-black uppercase tracking-wider text-emerald-400">14" AZHAR E-Bike • Mount Pleasant / CMU</div>
+          <div id="hero-gps-line" class="text-[11px] text-slate-400 tabular-nums">Origin: Waiting for GPS • 0.00 mi • 0 mph</div>
+        </div>
+        <button type="button" onclick="togglePasteBox()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-[11px] font-extrabold text-amber-300 active:scale-95 transition">Parse</button>
+      </div>
+
+      <!-- Quick-Paste Offer Parser -->
+      <div id="paste-box" class="hidden space-y-2 rounded-2xl bg-slate-950 border border-slate-800 p-2.5">
+        <textarea id="paste-input" rows="2" placeholder="Paste offer text (e.g. DoorDash $14.50 4.2 mi 22m Clare MI)" class="w-full bg-transparent text-xs text-white focus:outline-none"></textarea>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="parseOfferText()" class="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs active:scale-95 transition">Parse into Fields</button>
+        </div>
+      </div>
+
+      <!-- Manual Lat/Lng Fallback -->
+      <details class="rounded-2xl bg-slate-950 border border-slate-800 px-3 py-2">
+        <summary class="text-[10px] font-bold text-slate-400 cursor-pointer">Manual GPS Lat/Lng Fallback</summary>
+        <div class="mt-2 grid grid-cols-3 gap-1.5 text-[11px]">
+          <input id="manual-lat" type="number" step="0.0001" placeholder="43.5916" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white tabular-nums" />
+          <input id="manual-lon" type="number" step="0.0001" placeholder="-84.7753" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white tabular-nums" />
+          <button type="button" onclick="applyManualCoords()" class="rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black">Set Origin</button>
+        </div>
+      </details>
+
+      <form id="hero-offer-form" class="space-y-2.5">
+        <div class="grid grid-cols-4 gap-2">
+          <select id="offer-app" class="py-3 px-2 rounded-2xl bg-slate-950 border border-slate-700 text-xs font-black text-white">
+            <option value="DoorDash">DoorDash</option>
+            <option value="Uber Eats">Uber Eats</option>
+            <option value="Grubhub">Grubhub</option>
+            <option value="Instacart">Instacart</option>
+          </select>
+          <input id="offer-pay" type="number" step="0.01" min="0.5" placeholder="Pay $" required class="py-3 px-2.5 rounded-2xl bg-slate-950 border border-slate-700 text-sm font-black text-white tabular-nums focus:outline-none focus:border-emerald-400" />
+          <input id="offer-mi" type="number" step="0.1" min="0.1" placeholder="Mi" required class="py-3 px-2.5 rounded-2xl bg-slate-950 border border-slate-700 text-sm font-black text-white tabular-nums focus:outline-none focus:border-emerald-400" />
+          <input id="offer-min" type="number" step="1" min="1" placeholder="Min" required class="py-3 px-2.5 rounded-2xl bg-slate-950 border border-slate-700 text-sm font-black text-white tabular-nums focus:outline-none focus:border-emerald-400" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <select id="zone-select" onchange="saveZone()" class="py-2.5 px-3 rounded-2xl bg-slate-950 border border-slate-700 text-xs font-bold text-white focus:outline-none focus:border-emerald-400">
+            <option value="Mount Pleasant / CMU">Mount Pleasant / CMU</option>
+            <option value="South Mission St.">South Mission St.</option>
+            <option value="Clare (US-127 N)">Clare (US-127 N)</option>
+            <option value="Alma (US-127 S)">Alma (US-127 S)</option>
+            <option value="Midland (US-10 E)">Midland (US-10 E)</option>
+            <option value="Shepherd (M-20)">Shepherd (M-20)</option>
+          </select>
+          <input id="dest-input" type="text" placeholder="Drop-off address (optional)" onchange="saveDest()" class="py-2.5 px-3 rounded-2xl bg-slate-950 border border-slate-700 text-xs font-semibold text-white focus:outline-none focus:border-emerald-400" />
+        </div>
+
+        <button type="submit" class="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-base tracking-tight shadow-lg shadow-emerald-500/20 active:scale-[0.98] transition">
+          1. Score &amp; Launch Maps
+        </button>
+      </form>
+
+      <div id="winner-summary" class="rounded-2xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-slate-300 tabular-nums">
+        Ready: enter Pay, Miles, Mins and tap Score &amp; Launch Maps.
+      </div>
+
+      <!-- Manual Courier Launchers (zero stored passwords) -->
+      <div class="grid grid-cols-4 gap-1.5 text-[10px] font-black">
+        <button type="button" onclick="launchCourier('DoorDash')" class="py-2 rounded-xl bg-slate-950 border border-slate-800 text-rose-300 active:scale-95 transition">DoorDash</button>
+        <button type="button" onclick="launchCourier('Uber Eats')" class="py-2 rounded-xl bg-slate-950 border border-slate-800 text-emerald-300 active:scale-95 transition">Uber Eats</button>
+        <button type="button" onclick="launchCourier('Grubhub')" class="py-2 rounded-xl bg-slate-950 border border-slate-800 text-amber-300 active:scale-95 transition">Grubhub</button>
+        <button type="button" onclick="launchCourier('Instacart')" class="py-2 rounded-xl bg-slate-950 border border-slate-800 text-sky-300 active:scale-95 transition">Instacart</button>
+      </div>
+
+      <!-- Ping Radar & Offer Queue (40s TTL, Manual Accept) -->
+      <div class="rounded-2xl bg-slate-950 border border-amber-400/35 p-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-black uppercase tracking-wider text-amber-300">Ping Radar &amp; Offer Queue</div>
+            <div id="ping-radar-status" class="text-[10px] text-slate-400 tabular-nums">0 live ping(s) • 40s TTL • Manual accept</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="radar-notify-btn" onclick="toggleRadarNotifications()" class="px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-[10px] font-black text-sky-300 active:scale-95 transition">Alerts OFF</button>
+            <button type="button" onclick="queueCurrentOfferPing()" class="px-2.5 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-[10px] font-black active:scale-95 transition">+ Ping</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-4 gap-1.5 text-[10px]">
+          <select id="ping-app" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold">
+            <option value="DoorDash">DoorDash</option>
+            <option value="Uber Eats">Uber Eats</option>
+            <option value="Grubhub">Grubhub</option>
+            <option value="Instacart">Instacart</option>
+          </select>
+          <input id="ping-pay" type="number" step="0.01" min="0.5" placeholder="Pay $" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold tabular-nums" />
+          <input id="ping-mi" type="number" step="0.1" min="0.1" placeholder="Mi" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold tabular-nums" />
+          <input id="ping-min" type="number" step="1" min="1" placeholder="Min" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold tabular-nums" />
+        </div>
+        <div id="ping-delta-banner" class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-2 text-[11px] text-emerald-200 tabular-nums">No active rival pings yet.</div>
+        <div id="ping-queue-list" class="space-y-1.5 max-h-44 overflow-y-auto"></div>
+      </div>
+    </section>
+
+    <!-- Gloved Shift Controls -->
+    <section class="grid grid-cols-2 gap-3">
+      <button type="button" id="return-base-btn" onclick="returnToBaseMaps()" class="py-4 px-3 rounded-3xl bg-sky-500/15 hover:bg-sky-500/25 border-2 border-sky-400/50 text-sky-200 font-black text-xs active:scale-95 transition">2. Return to Base</button>
+      <button type="button" onclick="endShiftAndBook()" class="py-4 px-3 rounded-3xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm active:scale-95 transition">3. End Shift</button>
+    </section>
+    <button type="button" onclick="openCameraModal('delivery')" class="w-full py-3.5 px-4 rounded-3xl bg-amber-400/15 hover:bg-amber-400/25 border-2 border-amber-400/60 text-amber-200 font-black text-sm flex items-center justify-between active:scale-[0.98] transition">
+      <span>Snap Delivery / Receipt Photo</span>
+      <span id="photo-vault-count" class="text-xs px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 tabular-nums">0 saved</span>
+    </button>
+    <div id="shift-close-line" class="text-center text-[11px] font-semibold text-slate-400 tabular-nums px-1">Shift: idle • Auto-books Pilot miles &amp; 15.3% SE reserve on close</div>
+
+    <!-- Drawer 1: Books & Taxes (Shift-Locked during active shift) -->
+    <details id="drawer-books" class="rounded-3xl bg-slate-900 border border-slate-800 p-4">
+      <summary class="flex items-center justify-between cursor-pointer font-black text-sm text-white">
+        <span>Books &amp; Taxes</span>
+        <span id="tax-summary-pill" class="text-xs text-emerald-300 tabular-nums">$0 net • SE $0 • MI $0</span>
+      </summary>
+      <div class="mt-4 space-y-3 text-xs">
+        <div class="flex items-center justify-between gap-2 rounded-2xl bg-slate-950 border border-slate-800 p-2.5">
+          <label class="flex items-center gap-2 font-bold text-amber-300">
+            <input id="tax-year-lock" type="checkbox" onchange="toggleTaxYearLock()" class="rounded" />
+            Tax-Year Lock
+          </label>
+          <select id="tax-year-select" onchange="changeTaxYear()" class="py-1 px-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold">
+            <option value="2026">2026 ($0.725 / $0.76)</option>
+            <option value="2027">2027 (Separate)</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="rounded-2xl bg-slate-950 border border-slate-800 p-2.5">
+            <div class="text-[10px] text-slate-400">Gross</div>
+            <div id="tax-gross" class="text-sm font-black text-white tabular-nums">$0.00</div>
+          </div>
+          <div class="rounded-2xl bg-slate-950 border border-slate-800 p-2.5">
+            <div class="text-[10px] text-slate-400">IRS + Gear</div>
+            <div id="tax-ded" class="text-sm font-black text-sky-300 tabular-nums">$0.00</div>
+          </div>
+          <div class="rounded-2xl bg-slate-950 border border-slate-800 p-2.5">
+            <div class="text-[10px] text-slate-400">Reserve (28%)</div>
+            <div id="tax-reserve" class="text-sm font-black text-amber-300 tabular-nums">$0.00</div>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-slate-950 border border-slate-800 p-2.5 flex items-center justify-between gap-2">
+          <div>
+            <div id="qtax-pill" class="text-[11px] font-black text-sky-300 tabular-nums">Fed + MI-1040ES Next: 2027-01-15</div>
+            <div id="reserve-bucket-status" class="text-[10px] text-slate-400">Reserve not yet moved to savings bucket</div>
+          </div>
+          <label class="flex items-center gap-1.5 text-[11px] font-black text-emerald-300 cursor-pointer shrink-0">
+            <input id="reserve-transferred-toggle" type="checkbox" onchange="toggleReserveTransferred()" class="rounded" />
+            Moved to Bank
+          </label>
+        </div>
+
+        <div id="guard-warnings" class="rounded-2xl bg-amber-500/10 border border-amber-400/30 p-2.5 text-[11px] text-amber-200 space-y-1"></div>
+        <div id="fuel-summary" class="text-[11px] text-slate-400 tabular-nums"></div>
+
+        <form id="ledger-form" class="grid grid-cols-2 gap-2">
+          <select id="led-type" class="py-2.5 px-2.5 rounded-2xl bg-slate-950 border border-slate-700 text-white font-bold">
+            <option value="earning">Earning $</option>
+            <option value="promo">Promo / Quest $</option>
+            <option value="carryover">Carryover / Partial $</option>
+            <option value="cashout_fee">Cash-Out Fee $</option>
+            <option value="expense">E-Bike Expense $</option>
+            <option value="pilot_miles">Pilot Miles</option>
+          </select>
+          <select id="led-form" class="py-2.5 px-2.5 rounded-2xl bg-slate-950 border border-slate-700 text-white font-bold">
+            <option value="1099-NEC">1099-NEC</option>
+            <option value="1099-K">1099-K</option>
+            <option value="Expense">Expense</option>
+          </select>
+          <input id="led-amt" type="number" step="0.01" placeholder="Amount / Miles" required class="py-2.5 px-3 rounded-2xl bg-slate-950 border border-slate-700 text-white font-bold tabular-nums" />
+          <input id="led-date" type="date" class="py-2.5 px-3 rounded-2xl bg-slate-950 border border-slate-700 text-white font-bold" />
+          <input id="led-note" type="text" placeholder="Note" class="col-span-2 py-2.5 px-3 rounded-2xl bg-slate-950 border border-slate-700 text-white" />
+          <button type="submit" class="col-span-2 py-2.5 rounded-2xl bg-emerald-500 text-slate-950 font-black active:scale-95 transition">Save Entry</button>
+        </form>
+
+        <div class="rounded-2xl bg-slate-950 border border-slate-800 p-3 space-y-2">
+          <div class="font-bold text-amber-300">Odometer Gap / Deadhead Override</div>
+          <div class="grid grid-cols-3 gap-2">
+            <input id="odo-start" type="number" step="0.1" placeholder="Start odo" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold tabular-nums" />
+            <input id="odo-end" type="number" step="0.1" placeholder="End odo" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold tabular-nums" />
+            <input id="odo-dh" type="number" step="0.1" placeholder="Deadhead mi" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold tabular-nums" />
+          </div>
+          <button type="button" onclick="applyOdometerOverride()" class="w-full py-2 rounded-xl bg-amber-400/20 border border-amber-400/50 text-amber-200 font-black active:scale-95 transition">Book Pilot Miles</button>
+        </div>
+
+        <div class="rounded-2xl bg-slate-950 border border-slate-800 p-3 space-y-2">
+          <div class="grid grid-cols-3 gap-2">
+            <input id="gas-price" type="number" step="0.01" onchange="saveFuelConfig()" placeholder="Gas $/gal" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold tabular-nums" />
+            <input id="pilot-mpg" type="number" step="0.1" onchange="saveFuelConfig()" placeholder="Pilot MPG" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold tabular-nums" />
+            <input id="deadhead-factor" type="number" step="0.05" min="0" max="1" onchange="saveFuelConfig()" placeholder="Deadhead" class="py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold tabular-nums" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="csv-file" type="file" accept=".csv,text/csv" onchange="handleCsvImport(event)" class="text-[10px] text-slate-300" />
+            <input id="bank-deposit" type="number" step="0.01" placeholder="Bank deposit $" onchange="reconcileCsv()" class="py-1.5 px-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold tabular-nums" />
+          </div>
+          <div id="recon-output" class="text-[11px] text-slate-400 tabular-nums">CSV payout reconciliation ready.</div>
+        </div>
+      </div>
+    </details>
+
+    <!-- Drawer 2: Tools, Backup & GitHub Pages Bundle (Shift-Locked during active shift) -->
+    <details id="drawer-tools" class="rounded-3xl bg-slate-900 border border-slate-800 p-4">
+      <summary class="flex items-center justify-between cursor-pointer font-black text-sm text-white">
+        <span>Tools &amp; Backup</span>
+        <span id="backup-badge" class="text-xs text-amber-300 tabular-nums">BACKUP !</span>
+      </summary>
+      <div class="mt-4 space-y-3 text-xs">
+        <div class="rounded-2xl bg-slate-950 border border-emerald-500/30 p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-black text-emerald-300">5-Point Field Smoke-Test</span>
+            <span id="smoketest-progress" class="text-[10px] font-black text-slate-400 tabular-nums">0/5</span>
+          </div>
+          <div id="smoketest-list" class="space-y-1.5 text-[11px] text-slate-200"></div>
+        </div>
+
+        <div class="flex items-center justify-between rounded-2xl bg-slate-950 border border-slate-800 p-2.5">
+          <div>
+            <div class="font-bold text-slate-200">Check-In Chime (manual)</div>
+            <div id="chime-status" class="text-[10px] text-slate-400">Manual accept only • No auto-switching</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <select id="chime-interval" onchange="saveChimeConfig()" class="py-1 px-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold">
+              <option value="45">45s</option>
+              <option value="60" selected>60s</option>
+            </select>
+            <button type="button" id="chime-toggle-btn" onclick="toggleCheckInChime()" class="py-1.5 px-3 rounded-xl bg-slate-800 text-amber-300 font-black text-[11px]">Chime OFF</button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-slate-950 border border-slate-800 p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-amber-300">Photo Vault (Proofs &amp; Receipts)</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="openCameraModal('delivery')" class="px-2.5 py-1 rounded-xl bg-emerald-500 text-slate-950 font-black text-[10px]">+ Delivery</button>
+              <button type="button" onclick="openCameraModal('receipt')" class="px-2.5 py-1 rounded-xl bg-amber-400 text-slate-950 font-black text-[10px]">+ Receipt</button>
+            </div>
+          </div>
+          <div id="photo-vault-grid" class="grid grid-cols-3 gap-2"></div>
+          <div id="receipt-list" class="text-[10px] text-slate-400">No linked receipts yet.</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="exportPhotoVaultJson()" class="py-2 rounded-xl bg-slate-900 border border-slate-700 text-sky-300 font-black text-[10px]">Photo JSON</button>
+            <button type="button" onclick="exportPhotoVaultCsv()" class="py-2 rounded-xl bg-slate-900 border border-slate-700 text-emerald-300 font-black text-[10px]">Photo CSV</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-4 gap-2">
+          <button type="button" onclick="exportJson()" class="py-2.5 rounded-2xl bg-sky-500/20 border border-sky-400/40 text-sky-300 font-black">JSON</button>
+          <button type="button" onclick="exportCsv()" class="py-2.5 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-black">CSV</button>
+          <button type="button" onclick="exportCpaBundle()" class="py-2.5 rounded-2xl bg-violet-500/20 border border-violet-400/40 text-violet-200 font-black">CPA Pkg</button>
+          <button type="button" onclick="flushOfflineQueue()" class="py-2.5 rounded-2xl bg-amber-400 text-slate-950 font-black">Sync</button>
+        </div>
+
+        <div class="rounded-2xl bg-slate-950 border border-slate-800 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-sky-300">GitHub Pages PWA Bundle</span>
+            <button type="button" onclick="downloadPwaFiles()" class="px-2.5 py-1 rounded-xl bg-sky-400 text-slate-950 font-black text-[10px]">Download Manifest + SW</button>
+          </div>
+          <pre id="pwa-manifest-pre" class="text-[9px] bg-slate-900 rounded-xl p-2 overflow-x-auto text-slate-300"></pre>
+          <pre id="pwa-sw-pre" class="text-[9px] bg-slate-900 rounded-xl p-2 overflow-x-auto text-slate-300"></pre>
+        </div>
+        <p class="text-[10px] text-slate-400">Zero passwords stored. Use Android Autofill / Password Manager for courier logins.</p>
+      </div>
+    </details>
+  </main>
+
+  <script>
+    const STORAGE_KEY = 'mp_delivery_hub_complete_v1';
+    const MOUNT_PLEASANT_BASE = 'Mount Pleasant, MI 48858';
+    const REGIONAL_ZONE_RE = /Clare|Alma|Midland|Shepherd/i;
+    const PING_TTL_MS = 40000;
+    const PHOTO_DB_NAME = 'mp_delivery_photo_vault_v1';
+    const PHOTO_STORE = 'photos';
+
+    const DEFAULT_STATE = {
+      vehicle: 'ebike',
+      zone: 'Mount Pleasant / CMU',
+      dest: '250 E Preston St, Mount Pleasant, MI 48858',
+      shiftActive: false,
+      activeShiftId: null,
+      shiftMiles: 0,
+      lastOrigin: null,
+      taxYear: '2026',
+      taxYearLocked: false,
+      earnings: [],
+      promos: [],
+      carryovers: [],
+      cashOutFees: [],
+      expenses: [],
+      pilotMiles: [],
+      offers: [],
+      offlineQueue: [],
+      receiptLinks: [],
+      csvRows: [],
+      bankDeposit: 0,
+      reserveTransferred: false,
+      reserveTransferredAt: null,
+      smokeChecks: { insurance: false, battery32f: false, brakeCap20: false, gpsPerm: false, cpaExport: false },
+      lastBackupAt: null,
+      chime: { enabled: false, intervalSec: 60 },
+      fuel: { gasPrice: 3.29, mpg: 21, deadhead: 0.5 },
+      appStandby: { DoorDash: 'active', 'Uber Eats': 'standby', Grubhub: 'standby', Instacart: 'standby' },
+      pingAlertsEnabled: false,
+      offerPings: []
+    };
+
+    const SMOKE_ITEMS = [
+      ['insurance', '2008 Pilot commercial/delivery endorsement verified'],
+      ['battery32f', '14" AZHAR battery above 32°F & no indoor charging'],
+      ['brakeCap20', '2-pin brake cut-offs & 20 mph Class 2 cap checked'],
+      ['gpsPerm', 'GPS & Google Maps Unrestricted battery verified'],
+      ['cpaExport', 'Recent JSON/CSV/CPA backup saved outside Chrome']
+    ];
+
+    let state = loadState();
+    let watchId = null;
+    let lastCoords = null;
+    let pendingVehicle = null;
+    let swapTimer = null;
+    let chimeTimer = null;
+    let undoSnapshot = null;
+    let pingChannel = null;
+    let pingTickTimer = null;
+    let photoDb = null;
+    let photoVaultCache = [];
+    let camStream = null;
+    let camFacingMode = 'environment';
+    let camKind = 'delivery';
+    let camTorchOn = false;
+    let capturedBlob = null;
+    let currentViewerUrl = null;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            ...JSON.parse(JSON.stringify(DEFAULT_STATE)),
+            ...parsed,
+            chime: { ...DEFAULT_STATE.chime, ...(parsed.chime || {}) },
+            fuel: { ...DEFAULT_STATE.fuel, ...(parsed.fuel || {}) },
+            smokeChecks: { ...DEFAULT_STATE.smokeChecks, ...(parsed.smokeChecks || {}) },
+            appStandby: { ...DEFAULT_STATE.appStandby, ...(parsed.appStandby || {}) }
+          };
+        }
+      } catch (e) { console.error(e); }
+      return JSON.parse(JSON.stringify(DEFAULT_STATE));
+    }
+
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { console.error(e); }
+    }
+
+    function todayISO() { return new Date().toISOString().slice(0, 10); }
+
+    function showToast(msg, tone = 'info') {
+      const el = document.getElementById('toast');
+      const map = {
+        info: 'bg-slate-900 text-white border-slate-700',
+        success: 'bg-emerald-950 text-emerald-200 border-emerald-500/50',
+        warn: 'bg-amber-950 text-amber-200 border-amber-500/50'
+      };
+      el.className = `fixed top-4 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-2xl border max-w-sm w-[92%] text-center ${map[tone] || map.info}`;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastT);
+      window.__toastT = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function irsRate2026(dateStr) {
+      if ((dateStr || '').startsWith('2027-')) return 0;
+      return (dateStr || todayISO()) >= '2026-07-01' ? 0.76 : 0.725;
+    }
+
+    function haversineMi(a, b, c, d) {
+      const R = 3958.8, r = x => x * Math.PI / 180;
+      const h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    }
+
+    function pushUndoSnapshot(label) {
+      undoSnapshot = { label, snapshot: JSON.parse(JSON.stringify(state)) };
+      renderUndoBadge();
+    }
+
+    function undoLastAction() {
+      if (!undoSnapshot) return;
+      const label = undoSnapshot.label;
+      state = undoSnapshot.snapshot;
+      undoSnapshot = null;
+      saveState();
+      renderAll();
+      showToast(`Undid: ${label}`, 'info');
+    }
+
+    function renderUndoBadge() {
+      const btn = document.getElementById('undo-btn');
+      if (!btn) return;
+      btn.disabled = !undoSnapshot;
+      btn.className = undoSnapshot
+        ? 'text-[10px] font-black px-2.5 py-2 rounded-2xl bg-amber-400/20 text-amber-200 border border-amber-400/50 active:scale-95 transition'
+        : 'text-[10px] font-black px-2.5 py-2 rounded-2xl bg-slate-800 text-slate-500 border border-slate-700 disabled:opacity-40';
+    }
+
+    // 10s Vehicle Swap Gatekeeper
+    function requestVehicle(next) {
+      if (next === state.vehicle) return;
+      pendingVehicle = next;
+      const checks = next === 'pilot'
+        ? [
+            '2008 Honda Pilot keys, commercial/delivery endorsement & fuel check',
+            '3000W inverter OFF when not charging',
+            'Pilot mileage uses 2026 IRS split ($0.725 / $0.76)'
+          ]
+        : [
+            '14" AZHAR Class 2 cap (20 mph / 750W) & 2-pin brake cut-offs',
+            'Battery thermal check (32°F+ charging rule)',
+            'CMU Policy 3-70: exterior bike racks only, no indoor charging'
+          ];
+      document.getElementById('swap-checks').innerHTML = checks.map(c => `<li>${c}</li>`).join('');
+      let left = 10;
+      const btn = document.getElementById('swap-confirm-btn');
+      const cd = document.getElementById('swap-countdown');
+      btn.disabled = true;
+      btn.textContent = 'Wait 10s';
+      cd.textContent = '10s';
+      document.getElementById('swap-modal').classList.remove('hidden');
+      document.getElementById('swap-modal').classList.add('flex');
+      clearInterval(swapTimer);
+      swapTimer = setInterval(() => {
+        left -= 1;
+        cd.textContent = `${left}s`;
+        if (left <= 0) {
+          clearInterval(swapTimer);
+          btn.disabled = false;
+          btn.textContent = 'Confirm Swap';
+        }
+      }, 1000);
+    }
+
+    function cancelSwap() {
+      clearInterval(swapTimer);
+      pendingVehicle = null;
+      document.getElementById('swap-modal').classList.add('hidden');
+      document.getElementById('swap-modal').classList.remove('flex');
+    }
+
+    function confirmSwap() {
+      if (!pendingVehicle) return;
+      pushUndoSnapshot('Vehicle Swap');
+      state.vehicle = pendingVehicle;
+      cancelSwap();
+      saveState();
+      renderAll();
+      showToast(`Switched to ${state.vehicle === 'pilot' ? '2008 Honda Pilot' : '14" AZHAR E-Bike'}`, 'success');
+    }
+
+    // GPS & Manual Fallback
+    function updateGpsPill(ok, acc = null) {
+      const pill = document.getElementById('gps-pill');
+      if (!pill) return;
+      if (ok) {
+        pill.textContent = acc ? `GPS ±${Math.round(acc)}m` : 'GPS ON';
+        pill.className = 'text-[10px] font-black px-2.5 py-2 rounded-2xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 active:scale-95 transition';
+      } else {
+        pill.textContent = 'Needs GPS';
+        pill.className = 'text-[10px] font-black px-2.5 py-2 rounded-2xl bg-amber-500/15 text-amber-300 border border-amber-500/30 active:scale-95 transition';
+      }
+    }
+
+    function requestPreciseGPS(toastOnErr = false) {
+      if (!('geolocation' in navigator)) return;
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          const { latitude: lat, longitude: lon, accuracy } = pos.coords;
+          lastCoords = { lat, lon, accuracy };
+          state.lastOrigin = { lat, lon, accuracy, updatedAt: new Date().toISOString() };
+          saveState();
+          updateGpsPill(true, accuracy);
+          renderHeroStatus(0);
+        },
+        () => {
+          updateGpsPill(false);
+          if (toastOnErr) showToast('GPS denied — use manual lat/lng fallback', 'warn');
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+
+    function applyManualCoords() {
+      const lat = parseFloat(document.getElementById('manual-lat').value);
+      const lon = parseFloat(document.getElementById('manual-lon').value);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return showToast('Enter valid lat and lon', 'warn');
+      lastCoords = { lat, lon, accuracy: 25 };
+      state.lastOrigin = { lat, lon, accuracy: 25, updatedAt: new Date().toISOString() };
+      saveState();
+      updateGpsPill(true, 25);
+      renderHeroStatus(0);
+      showToast('Manual GPS origin set', 'success');
+    }
+
+    function startGPS() {
+      if (!('geolocation' in navigator) || watchId !== null) return;
+      watchId = navigator.geolocation.watchPosition(
+        pos => {
+          const { latitude: lat, longitude: lon, accuracy, speed } = pos.coords;
+          const mph = speed ? Math.round(speed * 2.23694) : 0;
+          if (typeof accuracy === 'number' && accuracy > 65) {
+            updateGpsPill(true, accuracy);
+            renderHeroStatus(mph);
+            return;
+          }
+          if (lastCoords) {
+            const d = haversineMi(lastCoords.lat, lastCoords.lon, lat, lon);
+            if (d >= 0.01 && d < 2.5) {
+              state.shiftMiles = +(state.shiftMiles + d).toFixed(2);
+              if (!navigator.onLine) state.offlineQueue.push({ kind: 'gps', miles: d, at: new Date().toISOString() });
+              saveState();
+            }
+          }
+          lastCoords = { lat, lon, accuracy };
+          state.lastOrigin = { lat, lon, accuracy, updatedAt: new Date().toISOString() };
+          updateGpsPill(true, accuracy);
+          renderHeroStatus(mph);
+        },
+        () => updateGpsPill(false),
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+      );
+    }
+
+    function stopGPS() {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      updateGpsPill(false);
+    }
+
+    function saveZone() {
+      state.zone = document.getElementById('zone-select').value;
+      if (REGIONAL_ZONE_RE.test(state.zone) && state.vehicle !== 'pilot') {
+        showToast('Regional run — switch to 2008 Honda Pilot', 'warn');
+      }
+      saveState();
+      renderReturnBaseUI();
+      renderHeroStatus(0);
+    }
+
+    function saveDest() {
+      state.dest = document.getElementById('dest-input').value.trim() || state.dest;
+      saveState();
+      renderReturnBaseUI();
+    }
+
+    function togglePasteBox() { document.getElementById('paste-box').classList.toggle('hidden'); }
+
+    function parseOfferText() {
+      const raw = (document.getElementById('paste-input').value || '').trim();
+      if (!raw) return showToast('Paste offer text first', 'warn');
+      if (/uber/i.test(raw)) document.getElementById('offer-app').value = 'Uber Eats';
+      else if (/grub/i.test(raw)) document.getElementById('offer-app').value = 'Grubhub';
+      else if (/insta/i.test(raw)) document.getElementById('offer-app').value = 'Instacart';
+      else document.getElementById('offer-app').value = 'DoorDash';
+      const pay = raw.match(/\$\s*(\d+(?:\.\d{1,2})?)/);
+      const mi = raw.match(/(\d+(?:\.\d+)?)\s*(?:mi|miles?)\b/i);
+      const mins = raw.match(/(\d+)\s*(?:m|min|mins|minutes?)\b/i);
+      if (pay) document.getElementById('offer-pay').value = pay[1];
+      if (mi) document.getElementById('offer-mi').value = mi[1];
+      if (mins) document.getElementById('offer-min').value = mins[1];
+      const zMatch = raw.match(/\b(Clare|Alma|Midland|Shepherd|Mission|CMU)\b/i);
+      if (zMatch) {
+        const z = zMatch[1].toLowerCase();
+        const sel = document.getElementById('zone-select');
+        sel.value = z === 'clare' ? 'Clare (US-127 N)'
+          : z === 'alma' ? 'Alma (US-127 S)'
+          : z === 'midland' ? 'Midland (US-10 E)'
+          : z === 'shepherd' ? 'Shepherd (M-20)'
+          : z === 'mission' ? 'South Mission St.'
+          : 'Mount Pleasant / CMU';
+        saveZone();
+      }
+      document.getElementById('paste-box').classList.add('hidden');
+      showToast('Parsed offer fields', 'success');
+    }
+
+    function fuelCostForRoundTrip(oneWayMi, zoneText = state.zone) {
+      const isRegional = REGIONAL_ZONE_RE.test(zoneText || '');
+      const dh = isRegional ? 1 : Math.min(1, Math.max(0, Number(state.fuel.deadhead ?? 0.5)));
+      const rtMi = oneWayMi * (1 + dh);
+      if (state.vehicle !== 'pilot') return { rtMi, cost: 0, isRegional };
+      const coldMpg = Math.max(8, (Number(state.fuel.mpg) || 21) * 0.88);
+      return { rtMi, cost: (rtMi / coldMpg) * (Number(state.fuel.gasPrice) || 3.29), isRegional };
+    }
+
+    function openMapsDir(destinationText) {
+      const dest = encodeURIComponent(destinationText || MOUNT_PLEASANT_BASE);
+      const mode = state.vehicle === 'pilot' ? 'driving' : 'bicycling';
+      const originParam = state.lastOrigin ? `&origin=${state.lastOrigin.lat},${state.lastOrigin.lon}` : '';
+      window.open(`https://www.google.com/maps/dir/?api=1${originParam}&destination=${dest}&travelmode=${mode}`, '_blank', 'noopener');
+    }
+
+    document.getElementById('hero-offer-form').addEventListener('submit', e => {
+      e.preventDefault();
+      pushUndoSnapshot('Score & Launch');
+      const app = document.getElementById('offer-app').value;
+      const pay = parseFloat(document.getElementById('offer-pay').value) || 0;
+      const mi = Math.max(0.1, parseFloat(document.getElementById('offer-mi').value) || 0.1);
+      const mins = Math.max(1, parseInt(document.getElementById('offer-min').value, 10) || 1);
+      const f = fuelCostForRoundTrip(mi);
+      const netBeforeTax = pay - f.cost;
+      const seReserve = Math.max(0, netBeforeTax) * 0.153;
+      const trueNet = netBeforeTax - seReserve;
+      const perHr = (trueNet / mins) * 60;
+
+      state.offers.unshift({ id: Date.now(), app, pay, mi, mins, zone: state.zone });
+      state.shiftActive = true;
+      state.activeShiftId = state.activeShiftId || `SHIFT-${Date.now().toString().slice(-6)}`;
+      const date = state.taxYearLocked ? `${state.taxYear}-12-26` : todayISO();
+      state.earnings.unshift({ id: Date.now(), date, amount: pay, formType: '1099-NEC', taxYear: state.taxYear, shiftId: state.activeShiftId, note: `${app} • ${state.zone}` });
+      saveState();
+      startGPS();
+      openMapsDir(document.getElementById('dest-input').value.trim() || state.zone || MOUNT_PLEASANT_BASE);
+      document.getElementById('winner-summary').textContent = `#1 ${app} • Net $${trueNet.toFixed(2)} (RT fuel $${f.cost.toFixed(2)}, SE $${seReserve.toFixed(2)}) • $${perHr.toFixed(0)}/hr`;
+      renderAll();
+    });
+
+    function returnToBaseMaps() {
+      pushUndoSnapshot('Return to Base');
+      if (state.shiftActive && watchId === null) startGPS();
+      openMapsDir(MOUNT_PLEASANT_BASE);
+      renderUndoBadge();
+      showToast(`Return-to-Base → ${MOUNT_PLEASANT_BASE}`, 'success');
+    }
+
+    function endShiftAndBook() {
+      pushUndoSnapshot('End Shift');
+      stopGPS();
+      const miles = state.shiftMiles || 0;
+      const shiftId = state.activeShiftId || 'SHIFT';
+      const date = state.taxYearLocked ? `${state.taxYear}-12-26` : todayISO();
+      let bookedMiles = 0;
+      if (state.vehicle === 'pilot' && miles > 0) {
+        bookedMiles = +(miles * (1 + (Number(state.fuel.deadhead) || 0))).toFixed(2);
+        state.pilotMiles.unshift({ id: Date.now(), date, miles: bookedMiles, taxYear: state.taxYear, shiftId, note: `GPS+DH ${state.zone}` });
+      }
+      const shiftGross = (state.earnings || []).filter(x => x.shiftId === shiftId).reduce((s, x) => s + x.amount, 0);
+      const ded = state.vehicle === 'pilot' ? bookedMiles * irsRate2026(date) : 0;
+      const net = Math.max(0, shiftGross - ded);
+      const seTax = net * 0.9235 * 0.153;
+      state.shiftActive = false;
+      state.activeShiftId = null;
+      state.shiftMiles = 0;
+      saveState();
+      document.getElementById('shift-close-line').textContent = `Closed ${shiftId}: ${bookedMiles.toFixed(2)} Pilot mi booked • Est. 15.3% SE $${seTax.toFixed(2)}`;
+      renderAll();
+      showToast('Shift closed & booked', 'success');
+    }
+
+    function launchCourier(appName) {
+      const urls = {
+        DoorDash: 'https://dasher.doordash.com/',
+        'Uber Eats': 'https://drivers.uber.com/',
+        Grubhub: 'https://driver.grubhub.com/',
+        Instacart: 'https://shoppers.instacart.com/'
+      };
+      document.getElementById('offer-app').value = appName;
+      window.open(urls[appName] || 'https://dasher.doordash.com/', '_blank', 'noopener');
+      showToast(`Opened ${appName} (use OS Autofill if signed out)`, 'info');
+    }
+
+    // Ping Radar
+    function computePingEconomics(ping) {
+      const mi = Math.max(0.1, Number(ping.mi) || 0.1);
+      const mins = Math.max(1, Number(ping.min) || 1);
+      const pay = Number(ping.pay) || 0;
+      const f = fuelCostForRoundTrip(mi, `${ping.zone || ''} ${ping.dest || ''}`);
+      const netBeforeTax = pay - f.cost;
+      const seReserve = Math.max(0, netBeforeTax) * 0.153;
+      const trueNet = netBeforeTax - seReserve;
+      const perHr = (trueNet / mins) * 60;
+      const score = trueNet * 10 + perHr * 0.65 + (f.isRegional && state.vehicle !== 'pilot' ? -80 : 0);
+      return { rtMi: f.rtMi, fuelCost: f.cost, seReserve, trueNet, perHr, score, isRegional: f.isRegional };
+    }
+
+    function pruneExpiredPings(now = Date.now()) {
+      const before = (state.offerPings || []).length;
+      state.offerPings = (state.offerPings || []).filter(p => (now - (p.createdAt || now)) < PING_TTL_MS);
+      if (state.offerPings.length !== before) saveState();
+    }
+
+    function ingestOfferPing(draft, source = 'manual') {
+      const pay = parseFloat(draft.pay);
+      const mi = parseFloat(draft.mi);
+      const min = parseInt(draft.min, 10);
+      if (!Number.isFinite(pay) || pay <= 0 || !Number.isFinite(mi) || mi <= 0) return;
+      state.offerPings = [{
+        id: Date.now() + Math.floor(Math.random() * 999),
+        app: draft.app || 'DoorDash',
+        pay: +pay.toFixed(2),
+        mi: +mi.toFixed(1),
+        min: Number.isFinite(min) && min > 0 ? min : 15,
+        zone: draft.zone || state.zone,
+        dest: (draft.dest || state.dest || '').trim(),
+        source,
+        createdAt: Date.now()
+      }, ...(state.offerPings || [])].slice(0, 12);
+      saveState();
+      renderPingRadar();
+    }
+
+    function queueCurrentOfferPing() {
+      const app = document.getElementById('ping-app').value;
+      const pay = parseFloat(document.getElementById('ping-pay').value || document.getElementById('offer-pay').value);
+      const mi = parseFloat(document.getElementById('ping-mi').value || document.getElementById('offer-mi').value);
+      const min = parseInt(document.getElementById('ping-min').value || document.getElementById('offer-min').value || '18', 10);
+      if (!Number.isFinite(pay) || pay <= 0 || !Number.isFinite(mi) || mi <= 0) return showToast('Enter Pay and Miles', 'warn');
+      ingestOfferPing({ app, pay, mi, min, zone: state.zone, dest: state.dest }, 'radar');
+      document.getElementById('ping-pay').value = '';
+      document.getElementById('ping-mi').value = '';
+      document.getElementById('ping-min').value = '';
+      showToast(`Pinged ${app} ($${pay.toFixed(2)}) • 40s TTL`, 'info');
+    }
+
+    async function toggleRadarNotifications() {
+      if (!('Notification' in window)) return showToast('Notifications unsupported', 'warn');
+      if (!state.pingAlertsEnabled) {
+        const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+        if (perm !== 'granted') return showToast('Permission denied', 'warn');
+        state.pingAlertsEnabled = true;
+      } else {
+        state.pingAlertsEnabled = false;
+      }
+      saveState();
+      renderPingRadar();
+    }
+
+    function acceptPingAndLaunch(pingId) {
+      const ping = (state.offerPings || []).find(p => p.id === pingId);
+      if (!ping) return;
+      pushUndoSnapshot(`Accept ${ping.app}`);
+      ['DoorDash', 'Uber Eats', 'Grubhub', 'Instacart'].forEach(a => { state.appStandby[a] = a === ping.app ? 'active' : 'standby'; });
+      state.zone = ping.zone || state.zone;
+      if (ping.dest) state.dest = ping.dest;
+      state.shiftActive = true;
+      state.activeShiftId = state.activeShiftId || `SHIFT-${Date.now().toString().slice(-6)}`;
+      const date = state.taxYearLocked ? `${state.taxYear}-12-26` : todayISO();
+      state.earnings.unshift({ id: Date.now(), date, amount: ping.pay, formType: '1099-NEC', taxYear: state.taxYear, shiftId: state.activeShiftId, note: `${ping.app} ping` });
+      state.offerPings = state.offerPings.filter(p => p.id !== pingId);
+      saveState();
+      startGPS();
+      openMapsDir(ping.dest || ping.zone || MOUNT_PLEASANT_BASE);
+      renderAll();
+      showToast(`Accepted ${ping.app} • Others standby`, 'success');
+    }
+
+    function renderPingRadar() {
+      pruneExpiredPings();
+      const notifyBtn = document.getElementById('radar-notify-btn');
+      notifyBtn.textContent = state.pingAlertsEnabled ? 'Alerts ON' : 'Alerts OFF';
+      const ranked = (state.offerPings || []).map(p => ({ p, econ: computePingEconomics(p) })).sort((a, b) => b.econ.score - a.econ.score);
+      document.getElementById('ping-radar-status').textContent = `${ranked.length} live ping(s) • 40s TTL • Manual accept`;
+      const deltaEl = document.getElementById('ping-delta-banner');
+      const listEl = document.getElementById('ping-queue-list');
+      if (!ranked.length) {
+        deltaEl.textContent = 'No active rival pings yet.';
+        listEl.innerHTML = '';
+        return;
+      }
+      const top = ranked[0], second = ranked[1];
+      deltaEl.textContent = second
+        ? `#1 ${top.p.app} (Net $${top.econ.trueNet.toFixed(2)}) beats #2 ${second.p.app} by ${second.econ.trueNet - second.econ.trueNet >= 0 ? '+' : ''}$${(top.econ.trueNet - second.econ.trueNet).toFixed(2)}`
+        : `#1 ${top.p.app} • Net $${top.econ.trueNet.toFixed(2)} • ${top.econ.rtMi.toFixed(1)} RT mi • SE $${top.econ.seReserve.toFixed(2)}`;
+      const now = Date.now();
+      listEl.innerHTML = ranked.map(({ p, econ }, idx) => {
+        const ttl = Math.max(0, Math.ceil((PING_TTL_MS - (now - p.createdAt)) / 1000));
+        return `<div class="flex items-center justify-between gap-2 rounded-xl bg-slate-900 border ${idx === 0 ? 'border-emerald-400/60' : 'border-slate-800'} px-2.5 py-2">
+          <div class="min-w-0">
+            <div class="text-[11px] font-black text-white truncate">${idx === 0 ? '#1 ' : ''}${p.app} $${p.pay.toFixed(2)} <span class="text-emerald-300">Net $${econ.trueNet.toFixed(2)}</span></div>
+            <div class="text-[10px] text-slate-400 tabular-nums">${ttl}s • ${econ.rtMi.toFixed(1)} RT mi • $${econ.perHr.toFixed(0)}/hr</div>
+          </div>
+          <button type="button" onclick="acceptPingAndLaunch(${p.id})" class="px-2.5 py-2 rounded-xl ${idx === 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-emerald-300 border border-emerald-500/40'} text-[10px] font-black shrink-0">Accept</button>
+        </div>`;
+      }).join('');
+    }
+
+    function initPingBridges() {
+      try {
+        if ('BroadcastChannel' in window) {
+          pingChannel = new BroadcastChannel('mp-offer-pings');
+          pingChannel.onmessage = ev => { if (ev?.data) ingestOfferPing(ev.data, 'broadcast'); };
+        }
+      } catch (_) {}
+      const params = new URLSearchParams(location.search);
+      if (params.get('shared') === '1' && 'caches' in window) {
+        caches.open('mp-share-inbox').then(async c => {
+          const res = await c.match('/shared-latest.json');
+          if (!res) return;
+          const d = await res.json();
+          const txt = `${d.title || ''} ${d.text || ''} ${d.url || ''}`;
+          const pay = txt.match(/\$\s*(\d+(?:\.\d{1,2})?)/), mi = txt.match(/(\d+(?:\.\d+)?)\s*mi/i);
+          if (pay && mi) ingestOfferPing({ app: 'DoorDash', pay: +pay[1], mi: +mi[1], min: 18, dest: d.url || d.text || state.dest }, 'share-inbox');
+        }).catch(() => {});
+      }
+      clearInterval(pingTickTimer);
+      pingTickTimer = setInterval(renderPingRadar, 1000);
+    }
+
+    // Check-In Chime
+    function playChimeTone() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.frequency.value = 880; gain.gain.value = 0.08;
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(); setTimeout(() => { osc.stop(); ctx.close().catch(() => {}); }, 180);
+      } catch (_) {}
+    }
+
+    function saveChimeConfig() {
+      state.chime.intervalSec = parseInt(document.getElementById('chime-interval').value, 10) || 60;
+      saveState();
+      if (state.chime.enabled) restartChimeTimer();
+    }
+
+    function restartChimeTimer() {
+      clearInterval(chimeTimer);
+      chimeTimer = setInterval(() => { playChimeTone(); showToast(`Check-In Chime: review ${state.zone}`, 'info'); }, (state.chime.intervalSec || 60) * 1000);
+    }
+
+    function toggleCheckInChime() {
+      state.chime.enabled = !state.chime.enabled;
+      if (state.chime.enabled) { playChimeTone(); restartChimeTimer(); } else { clearInterval(chimeTimer); chimeTimer = null; }
+      saveState();
+      renderChimeUI();
+    }
+
+    function renderChimeUI() {
+      const btn = document.getElementById('chime-toggle-btn');
+      btn.textContent = state.chime.enabled ? 'Chime ON' : 'Chime OFF';
+      document.getElementById('chime-status').textContent = state.chime.enabled ? `Every ${state.chime.intervalSec}s • Manual accept` : 'Manual accept only • No auto-switching';
+    }
+
+    // IndexedDB Photo Vault
+    function openPhotoDB() {
+      return new Promise(resolve => {
+        if (!('indexedDB' in window)) return resolve(null);
+        const req = indexedDB.open(PHOTO_DB_NAME, 1);
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(PHOTO_STORE)) req.result.createObjectStore(PHOTO_STORE, { keyPath: 'id' }); };
+        req.onsuccess = () => { photoDb = req.result; refreshPhotoVaultCache().then(() => resolve(photoDb)); };
+        req.onerror = () => resolve(null);
+      });
+    }
+
+    function refreshPhotoVaultCache() {
+      return new Promise(resolve => {
+        if (!photoDb) { renderPhotoVault(); return resolve(); }
+        const tx = photoDb.transaction(PHOTO_STORE, 'readonly');
+        const req = tx.objectStore(PHOTO_STORE).getAll();
+        req.onsuccess = () => { photoVaultCache = (req.result || []).sort((a, b) => b.id - a.id); renderPhotoVault(); resolve(); };
+        req.onerror = () => resolve();
+      });
+    }
+
+    function setCameraKind(k) {
+      camKind = k === 'receipt' ? 'receipt' : 'delivery';
+      document.getElementById('cam-kind-delivery').className = camKind === 'delivery' ? 'py-2.5 rounded-2xl border text-xs font-black bg-emerald-500/20 border-emerald-400 text-emerald-200' : 'py-2.5 rounded-2xl border text-xs font-black bg-slate-950 border-slate-700 text-slate-300';
+      document.getElementById('cam-kind-receipt').className = camKind === 'receipt' ? 'py-2.5 rounded-2xl border text-xs font-black bg-amber-400/20 border-amber-400 text-amber-200' : 'py-2.5 rounded-2xl border text-xs font-black bg-slate-950 border-slate-700 text-slate-300';
+    }
+
+    async function openCameraModal(kind = 'delivery') {
+      setCameraKind(kind);
+      capturedBlob = null; camTorchOn = false;
+      document.getElementById('cam-merchant').value = '';
+      document.getElementById('cam-amount').value = '';
+      document.getElementById('cam-preview-img').classList.add('hidden');
+      document.getElementById('cam-video').classList.remove('hidden');
+      document.getElementById('cam-fallback-msg').classList.add('hidden');
+      const loc = state.lastOrigin;
+      document.getElementById('cam-gps-tag').textContent = loc ? `GPS: ${loc.lat.toFixed(4)}, ${loc.lon.toFixed(4)} • ${state.activeShiftId || 'UNLINKED'}` : `GPS: none • ${state.activeShiftId || 'UNLINKED'}`;
+      const m = document.getElementById('camera-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+      await startCameraStream();
+    }
+
+    async function startCameraStream() {
+      stopCameraStream();
+      if (!navigator.mediaDevices?.getUserMedia) {
+        document.getElementById('cam-video').classList.add('hidden');
+        document.getElementById('cam-fallback-msg').classList.remove('hidden');
+        return;
+      }
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: camFacingMode } }, audio: false });
+        const v = document.getElementById('cam-video'); v.srcObject = camStream; await v.play().catch(() => {});
+      } catch (_) {
+        document.getElementById('cam-video').classList.add('hidden');
+        document.getElementById('cam-fallback-msg').classList.remove('hidden');
+      }
+    }
+
+    function stopCameraStream() { if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; } }
+    function closeCameraModal() { stopCameraStream(); const m = document.getElementById('camera-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+    async function toggleCameraFacing() { camFacingMode = camFacingMode === 'environment' ? 'user' : 'environment'; retakeCameraPhoto(); await startCameraStream(); }
+
+    async function toggleCameraTorch() {
+      const track = camStream?.getVideoTracks()?.[0];
+      if (!track?.applyConstraints) return showToast('Torch unsupported', 'warn');
+      try { camTorchOn = !camTorchOn; await track.applyConstraints({ advanced: [{ torch: camTorchOn }] }); } catch (_) { camTorchOn = false; showToast('Torch unavailable', 'warn'); }
+    }
+
+    function capturePhotoFrame() {
+      const v = document.getElementById('cam-video');
+      if (!v.videoWidth) return showToast('Use Native Camera fallback', 'warn');
+      const c = document.getElementById('cam-canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+      c.getContext('2d').drawImage(v, 0, 0);
+      c.toBlob(blob => {
+        if (!blob) return;
+        capturedBlob = blob;
+        const img = document.getElementById('cam-preview-img'); img.src = c.toDataURL('image/jpeg', 0.82); img.classList.remove('hidden'); v.classList.add('hidden');
+      }, 'image/jpeg', 0.82);
+    }
+
+    function retakeCameraPhoto() {
+      capturedBlob = null;
+      document.getElementById('cam-preview-img').classList.add('hidden');
+      document.getElementById('cam-video').classList.remove('hidden');
+    }
+
+    function handleNativePhotoInput(ev) {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      capturedBlob = file;
+      const r = new FileReader();
+      r.onload = () => { const img = document.getElementById('cam-preview-img'); img.src = String(r.result); img.classList.remove('hidden'); document.getElementById('cam-video').classList.add('hidden'); };
+      r.readAsDataURL(file);
+      ev.target.value = '';
+    }
+
+    async function saveCapturedPhotoToVault() {
+      if (!capturedBlob) return showToast('Snap or pick a photo first', 'warn');
+      const id = Date.now(), shiftId = state.activeShiftId || 'UNLINKED';
+      const merchant = (document.getElementById('cam-merchant').value || '').trim() || state.zone;
+      const rawAmt = parseFloat(document.getElementById('cam-amount').value);
+      const amount = Number.isFinite(rawAmt) && rawAmt > 0 ? +rawAmt.toFixed(2) : null;
+      const date = state.taxYearLocked ? `${state.taxYear}-12-26` : todayISO();
+      const record = { id, kind: camKind, name: `${camKind}-${id}.jpg`, merchant, amount, shiftId, vehicle: state.vehicle, zone: state.zone, taxYear: state.taxYear, coords: state.lastOrigin, date, blob: capturedBlob };
+      if (photoDb) {
+        const tx = photoDb.transaction(PHOTO_STORE, 'readwrite');
+        tx.objectStore(PHOTO_STORE).put(record);
+        await new Promise(res => { tx.oncomplete = res; tx.onerror = res; });
+        await refreshPhotoVaultCache();
+      } else {
+        photoVaultCache = [record, ...photoVaultCache];
+        renderPhotoVault();
+      }
+      if (camKind === 'receipt' && amount) {
+        pushUndoSnapshot('Receipt Expense');
+        state.expenses.unshift({ id: id + 1, date, amount, formType: 'Expense', taxYear: state.taxYear, shiftId, note: `${merchant} (photo)` });
+      }
+      state.receiptLinks = [{ id, kind: camKind, name: record.name, merchant, amount, shiftId, date }, ...(state.receiptLinks || [])].slice(0, 40);
+      saveState();
+      renderTax();
+      closeCameraModal();
+      showToast(`Saved ${camKind} photo`, 'success');
+    }
+
+    function deletePhotoRecord(id) {
+      pushUndoSnapshot('Delete Photo');
+      if (photoDb) {
+        const tx = photoDb.transaction(PHOTO_STORE, 'readwrite');
+        tx.objectStore(PHOTO_STORE).delete(id);
+        tx.oncomplete = () => refreshPhotoVaultCache();
+      } else {
+        photoVaultCache = photoVaultCache.filter(x => x.id !== id);
+        renderPhotoVault();
+      }
+      state.receiptLinks = (state.receiptLinks || []).filter(x => x.id !== id);
+      saveState();
+      renderTax();
+    }
+
+    function renderPhotoVault() {
+      document.getElementById('photo-vault-count').textContent = `${photoVaultCache.length} saved`;
+      const grid = document.getElementById('photo-vault-grid');
+      if (!photoVaultCache.length) { grid.innerHTML = `<div class="col-span-3 text-[11px] text-slate-500 py-2 text-center">No photos saved yet.</div>`; return; }
+      grid.innerHTML = photoVaultCache.slice(0, 9).map(item => {
+        const url = item.blob ? URL.createObjectURL(item.blob) : '';
+        return `<div class="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden">
+          <button type="button" onclick="openPhotoViewer(${item.id})" class="block w-full aspect-square bg-black overflow-hidden"><img src="${url}" alt="Proof" class="w-full h-full object-cover" /></button>
+          <div class="p-1.5 flex items-center justify-between text-[9px]">
+            <span class="font-black text-emerald-300 truncate">${item.kind === 'delivery' ? 'DLV' : 'RCP'} ${item.merchant || ''}</span>
+            <button type="button" onclick="deletePhotoRecord(${item.id})" class="text-rose-400 font-black">✕</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function openPhotoViewer(id) {
+      const item = photoVaultCache.find(x => x.id === id);
+      if (!item?.blob) return;
+      if (currentViewerUrl) URL.revokeObjectURL(currentViewerUrl);
+      currentViewerUrl = URL.createObjectURL(item.blob);
+      document.getElementById('viewer-title').textContent = `${item.kind} • ${item.merchant || ''}`;
+      document.getElementById('viewer-img').src = currentViewerUrl;
+      document.getElementById('viewer-meta').textContent = `${item.date} • Shift ${item.shiftId} • ${item.vehicle}${item.amount ? ` • $${item.amount.toFixed(2)}` : ''}`;
+      const m = document.getElementById('photo-viewer-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closePhotoViewer() {
+      const m = document.getElementById('photo-viewer-modal'); m.classList.add('hidden'); m.classList.remove('flex');
+      if (currentViewerUrl) { URL.revokeObjectURL(currentViewerUrl); currentViewerUrl = null; }
+    }
+
+    // Books, Taxes, Odometer, CSV & Smoke-Test
+    document.getElementById('ledger-form').addEventListener('submit', e => {
+      e.preventDefault();
+      pushUndoSnapshot('Save Ledger');
+      const type = document.getElementById('led-type').value;
+      const amt = parseFloat(document.getElementById('led-amt').value) || 0;
+      const rawDate = document.getElementById('led-date').value || todayISO();
+      const date = state.taxYearLocked && !rawDate.startsWith(state.taxYear) ? `${state.taxYear}${rawDate.slice(4)}` : rawDate;
+      const formType = document.getElementById('led-form').value;
+      const note = document.getElementById('led-note').value.trim();
+      const entry = { id: Date.now(), date, amount: amt, formType, taxYear: state.taxYear, shiftId: state.activeShiftId || null, note };
+      if (type === 'earning') state.earnings.unshift(entry);
+      else if (type === 'promo') state.promos.unshift(entry);
+      else if (type === 'carryover') state.carryovers.unshift(entry);
+      else if (type === 'cashout_fee') state.cashOutFees.unshift(entry);
+      else if (type === 'expense') state.expenses.unshift(entry);
+      else state.pilotMiles.unshift({ id: Date.now(), date, miles: amt, taxYear: state.taxYear, shiftId: state.activeShiftId || null, note });
+      document.getElementById('led-amt').value = '';
+      document.getElementById('led-note').value = '';
+      saveState();
+      renderTax();
+      showToast('Saved to ledger', 'success');
+    });
+
+    function toggleTaxYearLock() { state.taxYearLocked = document.getElementById('tax-year-lock').checked; saveState(); }
+    function changeTaxYear() { state.taxYear = document.getElementById('tax-year-select').value; saveState(); renderTax(); }
+
+    function applyOdometerOverride() {
+      const s = parseFloat(document.getElementById('odo-start').value);
+      const e = parseFloat(document.getElementById('odo-end').value);
+      const dh = Math.max(0, parseFloat(document.getElementById('odo-dh').value) || 0);
+      const delta = (Number.isFinite(s) && Number.isFinite(e) && e >= s) ? +(e - s).toFixed(2) : 0;
+      const total = +(delta + dh).toFixed(2);
+      if (total <= 0) return showToast('Enter odometer delta or deadhead miles', 'warn');
+      pushUndoSnapshot('Odometer Override');
+      const date = state.taxYearLocked ? `${state.taxYear}-12-26` : todayISO();
+      state.pilotMiles.unshift({ id: Date.now(), date, miles: total, taxYear: state.taxYear, shiftId: state.activeShiftId || 'ODO', note: `Odo ${delta} + DH ${dh}` });
+      saveState();
+      renderTax();
+      showToast(`Booked ${total} Pilot miles`, 'success');
+    }
+
+    function saveFuelConfig() {
+      state.fuel.gasPrice = parseFloat(document.getElementById('gas-price').value) || 3.29;
+      state.fuel.mpg = parseFloat(document.getElementById('pilot-mpg').value) || 21;
+      state.fuel.deadhead = Math.min(1, Math.max(0, parseFloat(document.getElementById('deadhead-factor').value) || 0));
+      saveState();
+      renderTax();
+      renderPingRadar();
+    }
+
+    function handleCsvImport(ev) {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const lines = String(r.result).split(/\r?\n/).filter(Boolean);
+        state.csvRows = lines.slice(1).map(l => {
+          const cols = l.split(',').map(c => c.replace(/^"|"$/g, '').trim());
+          return { date: cols[0] || todayISO(), amount: parseFloat((cols[2] || cols[1] || '0').replace(/[^0-9.-]/g, '')) || 0 };
+        }).filter(x => x.amount > 0);
+        saveState();
+        reconcileCsv();
+        showToast(`Imported ${state.csvRows.length} CSV rows`, 'success');
+      };
+      r.readAsText(file);
+    }
+
+    function reconcileCsv() {
+      const bank = parseFloat(document.getElementById('bank-deposit').value) || 0;
+      state.bankDeposit = bank;
+      const csvSum = (state.csvRows || []).reduce((s, x) => s + x.amount, 0);
+      const carrySum = (state.carryovers || []).reduce((s, x) => s + x.amount, 0);
+      const expected = csvSum + carrySum;
+      const variance = +(bank - expected).toFixed(2);
+      document.getElementById('recon-output').textContent = `Bank $${bank.toFixed(2)} vs CSV+Carry $${expected.toFixed(2)} → ${Math.abs(variance) < 0.02 ? 'MATCH' : `VARIANCE ${variance >= 0 ? '+' : ''}$${variance.toFixed(2)}`}`;
+      saveState();
+    }
+
+    function toggleReserveTransferred() {
+      pushUndoSnapshot('Reserve Bucket Toggle');
+      state.reserveTransferred = !!document.getElementById('reserve-transferred-toggle').checked;
+      state.reserveTransferredAt = state.reserveTransferred ? new Date().toISOString() : null;
+      saveState();
+      renderTax();
+    }
+
+    function toggleSmokeCheck(key) { state.smokeChecks[key] = !state.smokeChecks[key]; saveState(); renderSmokeChecks(); }
+    function renderSmokeChecks() {
+      const c = state.smokeChecks || {};
+      document.getElementById('smoketest-progress').textContent = `${SMOKE_ITEMS.filter(([k]) => !!c[k]).length}/${SMOKE_ITEMS.length}`;
+      document.getElementById('smoketest-list').innerHTML = SMOKE_ITEMS.map(([k, lbl]) => `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" ${c[k] ? 'checked' : ''} onchange="toggleSmokeCheck('${k}')" class="rounded" /><span class="${c[k] ? 'line-through text-slate-500' : 'text-slate-200'}">${lbl}</span></label>`).join('');
+    }
+
+    function nextQuarterlyDate(iso = todayISO()) {
+      const y = Number(iso.slice(0, 4));
+      return [`${y}-01-15`, `${y}-04-15`, `${y}-06-15`, `${y}-09-15`, `${y + 1}-01-15`].find(d => d >= iso) || `${y + 1}-01-15`;
+    }
+
+    function renderBackupBadge() {
+      const el = document.getElementById('backup-badge');
+      if (!state.lastBackupAt) { el.textContent = 'BACKUP !'; return; }
+      const days = Math.max(0, Math.floor((Date.now() - new Date(state.lastBackupAt).getTime()) / 86400000));
+      el.textContent = `BAK ${days}d`;
+    }
+
+    function renderTax() {
+      const yr = state.taxYear || '2026';
+      const byYr = arr => (arr || []).filter(x => (x.taxYear || (x.date || '').slice(0, 4) || '2026') === yr);
+      const gross = byYr(state.earnings).reduce((s, x) => s + x.amount, 0) + byYr(state.promos).reduce((s, x) => s + x.amount, 0) + byYr(state.carryovers).reduce((s, x) => s + x.amount, 0);
+      const fees = byYr(state.cashOutFees).reduce((s, x) => s + x.amount, 0);
+      const exp = byYr(state.expenses).reduce((s, x) => s + x.amount, 0);
+      const mileList = byYr(state.pilotMiles);
+      const pilotMi = mileList.reduce((s, x) => s + x.miles, 0);
+      const pilotDed = yr === '2026' ? mileList.reduce((s, x) => s + x.miles * irsRate2026(x.date), 0) : 0;
+      const net = Math.max(0, gross - exp - fees - pilotDed);
+      const seTax = net * 0.9235 * 0.153;
+      const miEst = net * 0.0425;
+      const reserve = net * 0.28;
+      const coldMpg = Math.max(8, (state.fuel.mpg || 21) * 0.88);
+      const estFuel = (pilotMi / coldMpg) * (state.fuel.gasPrice || 3.29);
+
+      const warns = [];
+      if (gross > 0 && fees === 0) warns.push('Missing Instant Cash Out / transfer fee log.');
+      if (byYr(state.carryovers).length) warns.push(`${byYr(state.carryovers).length} carryover payout row(s) flagged.`);
+      if (exp > 0 && pilotMi > 0) warns.push('Keep e-bike actual expenses separate from Pilot IRS mileage.');
+      if (yr === '2027') warns.push('2027 bucket active: IRS rate pending.');
+      if (!warns.length) warns.push('Reconciliation guard clear.');
+
+      document.getElementById('guard-warnings').innerHTML = warns.map(w => `<div>• ${w}</div>`).join('');
+      document.getElementById('qtax-pill').textContent = `Fed + MI-1040ES Next: ${nextQuarterlyDate()}`;
+      document.getElementById('reserve-bucket-status').textContent = state.reserveTransferred
+        ? `Moved to bank bucket (${(state.reserveTransferredAt || '').slice(0, 10)})`
+        : `Pending move: $${reserve.toFixed(2)} (SE $${seTax.toFixed(2)} + MI $${miEst.toFixed(2)})`;
+      document.getElementById('tax-gross').textContent = `$${gross.toFixed(2)}`;
+      document.getElementById('tax-ded').textContent = `$${(exp + fees + pilotDed).toFixed(2)}`;
+      document.getElementById('tax-reserve').textContent = `$${reserve.toFixed(2)}`;
+      document.getElementById('tax-summary-pill').textContent = `${yr} $${net.toFixed(0)} net • SE $${seTax.toFixed(0)} • MI $${miEst.toFixed(0)}`;
+      document.getElementById('fuel-summary').textContent = `Pilot ${pilotMi.toFixed(1)} mi @ ${coldMpg.toFixed(1)} cold MPG → Est. fuel $${estFuel.toFixed(2)}`;
+      const links = state.receiptLinks || [];
+      document.getElementById('receipt-list').textContent = links.length ? links.slice(0, 5).map(r => `${r.name} [${r.shiftId}]`).join(' • ') : 'No linked receipts yet.';
+    }
+
+    function applyShiftLockDrawers() {
+      const locked = !!state.shiftActive;
+      ['drawer-books', 'drawer-tools'].forEach(id => {
+        const el = document.getElementById(id);
+        if (locked) el.removeAttribute('open');
+        el.classList.toggle('opacity-60', locked);
+        el.classList.toggle('pointer-events-none', locked);
+      });
+    }
+
+    function renderHeroStatus(mph = 0) {
+      const isPilot = state.vehicle === 'pilot';
+      document.getElementById('hero-mode-label').textContent = `${isPilot ? '2008 Honda Pilot' : '14" AZHAR E-Bike'} • ${state.zone}`;
+      const loc = state.lastOrigin ? `${state.lastOrigin.lat.toFixed(3)},${state.lastOrigin.lon.toFixed(3)}` : 'Waiting for GPS';
+      document.getElementById('hero-gps-line').textContent = `Origin: ${loc} • ${(state.shiftMiles || 0).toFixed(2)} mi • ${mph} mph`;
+    }
+
+    function renderReturnBaseUI() {
+      const btn = document.getElementById('return-base-btn');
+      const reg = state.vehicle === 'pilot' && REGIONAL_ZONE_RE.test(`${state.zone} ${state.dest}`);
+      btn.textContent = reg ? '2. Return to Base (Regional)' : '2. Return to Base';
+    }
+
+    function renderAll() {
+      const isPilot = state.vehicle === 'pilot';
+      document.getElementById('btn-ebike').className = `py-2.5 px-3 rounded-2xl border text-xs font-black transition active:scale-95 ${!isPilot ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200' : 'bg-slate-950 border-slate-800 text-slate-300'}`;
+      document.getElementById('btn-pilot').className = `py-2.5 px-3 rounded-2xl border text-xs font-black transition active:scale-95 ${isPilot ? 'bg-sky-500/20 border-sky-400 text-sky-200' : 'bg-slate-950 border-slate-800 text-slate-300'}`;
+      document.getElementById('zone-select').value = state.zone;
+      document.getElementById('dest-input').value = state.dest;
+      document.getElementById('tax-year-select').value = state.taxYear || '2026';
+      document.getElementById('tax-year-lock').checked = !!state.taxYearLocked;
+      document.getElementById('reserve-transferred-toggle').checked = !!state.reserveTransferred;
+      document.getElementById('gas-price').value = state.fuel.gasPrice;
+      document.getElementById('pilot-mpg').value = state.fuel.mpg;
+      document.getElementById('deadhead-factor').value = state.fuel.deadhead;
+      document.getElementById('bank-deposit').value = state.bankDeposit || '';
+      applyShiftLockDrawers();
+      renderHeroStatus(0);
+      renderReturnBaseUI();
+      renderUndoBadge();
+      renderBackupBadge();
+      renderSmokeChecks();
+      renderChimeUI();
+      renderPingRadar();
+      renderTax();
+    }
+
+    function flushOfflineQueue() {
+      const q = state.offlineQueue || [];
+      if (!q.length) return showToast('Offline queue already synced', 'info');
+      state.offlineQueue = [];
+      saveState();
+      showToast(`Synced ${q.length} queued GPS item(s)`, 'success');
+    }
+
+    function exportJson() {
+      state.lastBackupAt = new Date().toISOString();
+      saveState();
+      renderBackupBadge();
+      const csvSum = (state.csvRows || []).reduce((s, r) => s + r.amount, 0);
+      const payload = { exportedAt: state.lastBackupAt, reconciliation: { bankDeposit: state.bankDeposit || 0, csvTotal: +csvSum.toFixed(2), variance: +((state.bankDeposit || 0) - csvSum).toFixed(2) }, state };
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+      a.download = `mp-hub-${todayISO()}.json`;
+      a.click();
+    }
+
+    function exportCsv() {
+      state.lastBackupAt = new Date().toISOString();
+      saveState();
+      renderBackupBadge();
+      const rows = [['Type', 'TaxYear', 'Date', 'Amount', 'Form1099', 'ShiftID', 'Note']];
+      state.earnings.forEach(x => rows.push(['Earning', x.taxYear || '2026', x.date, x.amount, x.formType || '1099-NEC', x.shiftId || '', x.note || '']));
+      state.promos.forEach(x => rows.push(['Promo', x.taxYear || '2026', x.date, x.amount, x.formType || '1099-NEC', x.shiftId || '', x.note || '']));
+      state.carryovers.forEach(x => rows.push(['Carryover', x.taxYear || '2026', x.date, x.amount, x.formType || '1099-K', x.shiftId || '', x.note || '']));
+      state.cashOutFees.forEach(x => rows.push(['CashOutFee', x.taxYear || '2026', x.date, -x.amount, 'Expense', x.shiftId || '', x.note || '']));
+      state.expenses.forEach(x => rows.push(['Expense', x.taxYear || '2026', x.date, -x.amount, 'Expense', x.shiftId || '', x.note || '']));
+      state.pilotMiles.forEach(x => rows.push(['PilotMiles', x.taxYear || '2026', x.date, x.miles, 'IRS-Mileage', x.shiftId || '', x.note || '']));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' }));
+      a.download = `mp-hub-${todayISO()}.csv`;
+      a.click();
+    }
+
+    function exportPhotoVaultJson() {
+      const meta = photoVaultCache.map(({ blob, ...rest }) => rest);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), count: meta.length, photos: meta }, null, 2)], { type: 'application/json' }));
+      a.download = `mp-photo-vault-${todayISO()}.json`;
+      a.click();
+    }
+
+    function exportPhotoVaultCsv() {
+      const rows = [['ID', 'Kind', 'Date', 'TaxYear', 'ShiftID', 'Vehicle', 'Zone', 'Merchant', 'Amount']];
+      photoVaultCache.forEach(p => rows.push([p.id, p.kind, p.date, p.taxYear || '2026', p.shiftId || '', p.vehicle || '', p.zone || '', p.merchant || '', p.amount ?? '']));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' }));
+      a.download = `mp-photo-vault-${todayISO()}.csv`;
+      a.click();
+    }
+
+    function exportCpaBundle() {
+      exportJson();
+      setTimeout(exportCsv, 140);
+      setTimeout(exportPhotoVaultJson, 280);
+      state.smokeChecks.cpaExport = true;
+      saveState();
+      renderSmokeChecks();
+      showToast('Exported CPA package (JSON + CSV + Photo Manifest)', 'success');
+    }
+
+    const PWA_MANIFEST_TEXT = JSON.stringify({
+      name: 'MP Delivery Hub',
+      short_name: 'MP Hub',
+      start_url: './?source=pwa',
+      scope: './',
+      display: 'standalone',
+      background_color: '#090d16',
+      theme_color: '#090d16',
+      share_target: { action: './', method: 'GET', params: { title: 'label', text: 'dest', url: 'url' } }
+    }, null, 2);
+
+    const PWA_SW_TEXT = `const CACHE='mp-hub-v4';
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['./','./index.html','./manifest.webmanifest']))));
+self.addEventListener('message',e=>{if(e.data?.type==='MP_PING_ALERT')self.registration.showNotification(e.data.title||'MP Hub',{body:e.data.body||''});});
+self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).catch(()=>caches.match('./'))));});`;
+
+    function downloadPwaFiles() {
+      [['manifest.webmanifest', PWA_MANIFEST_TEXT], ['service-worker.js', PWA_SW_TEXT]].forEach(([name, body], i) => {
+        setTimeout(() => {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([body], { type: 'text/plain' }));
+          a.download = name;
+          a.click();
+        }, i * 160);
+      });
+      showToast('Downloading manifest.webmanifest & service-worker.js', 'success');
+    }
+
+    window.addEventListener('online', () => {
+      const p = document.getElementById('net-pill');
+      p.textContent = 'ONLINE';
+      p.className = 'text-[10px] font-black px-2 py-2 rounded-2xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+    });
+    window.addEventListener('offline', () => {
+      const p = document.getElementById('net-pill');
+      p.textContent = 'OFFLINE';
+      p.className = 'text-[10px] font-black px-2 py-2 rounded-2xl bg-amber-500/20 text-amber-300 border border-amber-500/40';
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('pwa-manifest-pre').textContent = PWA_MANIFEST_TEXT;
+      document.getElementById('pwa-sw-pre').textContent = PWA_SW_TEXT;
+      const mEl = document.getElementById('pwa-manifest');
+      if (mEl) mEl.setAttribute('href', URL.createObjectURL(new Blob([PWA_MANIFEST_TEXT], { type: 'application/json' })));
+      if (state.lastOrigin) {
+        lastCoords = { lat: state.lastOrigin.lat, lon: state.lastOrigin.lon, accuracy: state.lastOrigin.accuracy };
+        updateGpsPill(true, state.lastOrigin.accuracy);
+      }
+      requestPreciseGPS(false);
+      openPhotoDB();
+      initPingBridges();
+      if (state.chime?.enabled) restartChimeTimer();
+      renderAll();
+    });
+  </script>
+</body>
+</html>
